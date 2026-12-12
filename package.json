@@ -8,7 +8,8 @@
   "scripts": {
     "generate-licenses": "node ./scripts/generate-licenses.mjs",
     "prepare-env": "node ./scripts/prepare-env.mjs && npm run generate-licenses",
-    "test": "npm run test:prepare-env && npm run test:scanner-404 && npm run test:fc-smoke && npm run test:sanitize-paths && npm run test:browser-security && npm run test:fuzz-regressions && npm run test:blog-percent-http && npm run test:fuzz-runner && npm run test:fuzz-production",
+    "test": "npm run test:prepare-env && npm run test:licenses && npm run test:scanner-404 && npm run test:fc-smoke && npm run test:sanitize-paths && npm run test:browser-security && npm run test:fuzz-regressions && npm run test:blog-percent-http && npm run test:fuzz-runner && npm run test:fuzz-production",
+    "test:licenses": "node --test ./scripts/generate-licenses.test.mjs",
     "test:fuzz-regressions": "node ./scripts/fuzz-regressions/run.mjs",
     "test:prepare-env": "node ./scripts/prepare-env.test.mjs",
     "test:scanner-404": "node --test ./scripts/scanner-404.test.mjs",
@@ -47,7 +48,6 @@
     "github-markdown-css": "^5.9.0",
     "gray-matter": "^4.0.3",
     "highlight.js": "^11.12.0",
-    "license-checker": "^25.0.1",
     "lightningcss": "1.33.0",
     "motion": "^14.14.0",
     "negotiator": "^1.1.0",
