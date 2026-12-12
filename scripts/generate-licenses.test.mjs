@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { markdownCodeBlock } from "../src/utils/markdownCodeBlock.ts";
 
 const script = fileURLToPath(new URL("./generate-licenses.mjs", import.meta.url));
 
@@ -44,7 +45,7 @@ test("includes installed production packages exactly once per version in stable 
   add("node_modules/alias", { ...pkg, version: "2.0.0" }, files, { name: pkg.name, optional: true });
   add("node_modules/dev", { name: "dev" }, {}, { dev: true });
   packages["node_modules/uninstalled"] = { optional: true };
-  packages["node_modules/also-dev"] = { devOptional: true };
+  packages["node_modules/absent-optional"] = { devOptional: true };
 
   const result = run();
   assert.equal(result.status, 0, result.stderr);
@@ -76,6 +77,21 @@ test("retains notices without guessing a license from README text", t => {
   assert.equal(x.repository, "https://github.com/example/x");
   assert.equal(y.licenses, "SEE LICENSE IN COPYING");
   assert.equal(y.licenseText, "Terms");
+});
+
+test("keeps installed optional production dependencies also used by development", t => {
+  const { add, read, run } = fixture(t);
+  add("node_modules/shared", { name: "shared" }, {}, { devOptional: true });
+  add("node_modules/dev-only", { name: "dev-only" }, {}, { dev: true, optional: true });
+  const result = run();
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(read()).map(row => row.name), ["shared", "site"]);
+});
+
+test("Markdown notices with code examples stay in one literal block", () => {
+  assert.equal(markdownCodeBlock("yaml", "name: example"), "```yaml\nname: example\n```");
+  const sample = "Usage\n````js\nconst message = 'example';\n````\nMore notes";
+  assert.equal(markdownCodeBlock("text", sample), "`````text\n" + sample + "\n`````");
 });
 
 test("an incomplete or stale install cannot overwrite the last good inventory", t => {

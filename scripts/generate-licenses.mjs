@@ -78,6 +78,8 @@ function licenseLabel(pkg, file) {
 const packages = new Map();
 for (const location of Object.keys(lock.packages).sort()) {
   const entry = lock.packages[location];
+  // npm's devOptional includes optional production dependencies also used
+  // for development. npm ci --omit=dev retains them when installed.
   if (entry.dev) continue;
   const pkg = manifestAt(location, entry);
   if (!pkg) continue;
