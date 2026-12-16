@@ -93,6 +93,18 @@ describe("private ACR releases", () => {
     }
   });
 
+  test("retries a failed update only from the last verified, active release", async () => {
+    const failed = { ...active, lastUpdateStatus: "Failed" };
+    assert.equal(selectSlot(failed, image, previous, digest), green);
+    assert.throws(() => selectSlot(failed, image, previous, previous));
+    assert.throws(() => selectSlot({ ...failed, state: "Failed" }, image, previous, digest));
+    assert.throws(() => selectSlot({ ...failed, lastUpdateStatus: "InProgress" }, image, previous, digest));
+    await assert.rejects(
+      rotateAfterSmoke(failed, image, blue, digest, { readDigest: assert.fail, tagDigest: assert.fail }),
+      /successful update/,
+    );
+  });
+
   test("migrates a configured digest without guessing a missing tag", () => {
     const migrated = ref => ({ ...active, customContainerConfig: { image: ref } });
     assert.equal(selectSlot(migrated(image + "@" + previous), image, digest), blue);

@@ -21,10 +21,18 @@ function assertReady(info) {
 
 // The configured tag can still be needed for a cold start. Only write to
 // the other slot. A retry of an already deployed digest reuses its slot.
-export function selectSlot(info, image, digest) {
-  assertReady(info);
+export function selectSlot(info, image, digest, acceptedDigest) {
+  // A failed update can leave the previous release serving. Only retry if
+  // FC still resolves to the last accepted ACR release. Never rotate on failure.
+  const recovering = info.state === "Active" && info.lastUpdateStatus === "Failed"
+    && digestPattern.test(acceptedDigest)
+    && matchesResolvedImage(info.customContainerConfig?.resolvedImageUri, image + "@" + acceptedDigest);
+  if (!recovering) assertReady(info);
   const active = info.customContainerConfig?.image;
   if (typeof active !== "string") throw new Error("Cannot establish the current FC image tag");
+  if (recovering && !active.startsWith(image + ":")) {
+    throw new Error("Cannot verify the active ACR tag after a failed update");
+  }
   const pinned = active.startsWith(image + "@") && digestPattern.test(active.slice(image.length + 1));
   if (!pinned && !active.startsWith(image + ":") && !active.startsWith("ghcr.io/")) {
     throw new Error("Cannot establish the current FC image tag");
@@ -100,7 +108,11 @@ async function run(action) {
   const info = parseFunctionInfo(await fetchFunctionInfo({ "--function": name, "--region": region }));
   assertAccountMatches(info, account);
   if (action === "prepare") {
-    const target = selectSlot(info, image, digest);
+    const accepted = info.lastUpdateStatus === "Failed" ? await readDigest(image + ":latest") : undefined;
+    const target = selectSlot(info, image, digest, accepted);
+    if (accepted && await readDigest(info.customContainerConfig.image) !== accepted) {
+      throw new Error("Live ACR tag differs from the last accepted release");
+    }
     if (target !== info.customContainerConfig.image) {
       await tagDigest(image, digest, target);
     } else if (await readDigest(target) !== digest) {
