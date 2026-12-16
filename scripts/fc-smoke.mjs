@@ -131,7 +131,17 @@ export function deployedImage(functionInfo) {
   return null;
 }
 
-export function assertImageMatches(functionInfo, expectedImage) {
+export function matchesResolvedImage(resolved, expected) {
+  // FC may resolve the public Hangzhou endpoint to the same instance's VPC
+  // endpoint. Keep the instance, repository and complete digest pinned.
+  const vpc = expected.replace(
+    /^(crpi-[a-z0-9]+)(\.cn-hangzhou\.personal\.cr\.aliyuncs\.com\/)/,
+    "$1-vpc$2",
+  );
+  return resolved === expected || resolved === vpc;
+}
+
+export function assertImageMatches(functionInfo, expectedImage, expectedResolvedImage) {
   const actualImage = deployedImage(functionInfo);
   if (!actualImage) {
     throw new Error(
@@ -141,6 +151,12 @@ export function assertImageMatches(functionInfo, expectedImage) {
   if (actualImage !== expectedImage) {
     throw new Error(
       `expected image=${expectedImage}, received image=${actualImage}`,
+    );
+  }
+  const resolved = functionInfo.customContainerConfig.resolvedImageUri;
+  if (expectedResolvedImage && !matchesResolvedImage(resolved, expectedResolvedImage)) {
+    throw new Error(
+      `expected resolved image=${expectedResolvedImage}, received resolved image=${resolved ?? "<missing>"}`,
     );
   }
   return actualImage;
@@ -307,6 +323,7 @@ function parseArguments(argv) {
     "--expected-blog-revision",
     "--expected-commit",
     "--expected-image",
+    "--expected-resolved-image",
     "--fixture",
     "--function",
     "--function-info-fixture",
@@ -394,7 +411,7 @@ export function functionInfoCommandArgs(region, functionName, outputFile) {
   ];
 }
 
-async function fetchFunctionInfo(options) {
+export async function fetchFunctionInfo(options) {
   if (options["--function-info-fixture"]) {
     return fs.readFile(options["--function-info-fixture"], "utf8");
   }
@@ -456,6 +473,7 @@ export async function run(argv) {
     const actualImage = assertImageMatches(
       functionInfo,
       options["--expected-image"],
+      options["--expected-resolved-image"],
     );
     const payload = await waitForHealthyPayload({
       invoke: () => invokeFunction(options),

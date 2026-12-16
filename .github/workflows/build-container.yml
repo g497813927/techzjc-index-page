@@ -22,7 +22,8 @@ env:
 
 concurrency:
   group: build-container-${{ github.ref }}
-  cancel-in-progress: true
+  # Keep publication, FC switching and post-smoke rotation in one main run.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   checks:
@@ -56,13 +57,13 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Prepare Blog Content to content/blog
         run: mkdir -p content
 
       - name: Sync Blog Content
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: ${{ env.BLOG_CONTENT_REPOSITORY }}
           path: content/blog
@@ -87,7 +88,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version-file: '.nvmrc'
           cache: npm
@@ -119,16 +120,16 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
       
       - name: Prepare Blog Content to content/blog
         run: mkdir -p content
       
       - name: Sync Blog Content
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: ${{ env.BLOG_CONTENT_REPOSITORY }}
           path: content/blog
@@ -169,7 +170,7 @@ jobs:
 
       - name: Log in to GHCR (legacy)
         if: github.ref == 'refs/heads/main' && needs.checks.outputs.registry == 'ghcr-legacy'
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -177,7 +178,7 @@ jobs:
 
       - name: Build image on non-protected refs
         if: github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/')
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           platforms: linux/amd64
@@ -194,8 +195,13 @@ jobs:
 
       - name: Build and push images on Main
         if: github.ref == 'refs/heads/main'
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         id: docker_build
+        env:
+          GHCR_TAGS: |
+            ${{ env.IMAGE }}:${{ github.sha }}-${{ steps.built_blog_content.outputs.revision }}
+            ${{ env.IMAGE }}:${{ github.sha }}
+            ${{ env.IMAGE }}:latest
         with:
           context: .
           platforms: linux/amd64
@@ -213,57 +219,71 @@ jobs:
           provenance: ${{ needs.checks.outputs.registry == 'ghcr-legacy' && 'mode=max' || 'false' }}
           secrets: |
             sentry_auth_token=${{ secrets.SENTRY_AUTH_TOKEN }}
-          tags: |
-            ${{ env.IMAGE }}:${{ github.sha }}-${{ steps.built_blog_content.outputs.revision }}
-            ${{ env.IMAGE }}:${{ github.sha }}
-            ${{ env.IMAGE }}:latest
+          tags: ${{ needs.checks.outputs.registry == 'acr' && format('{0}:fc-candidate', env.IMAGE) || env.GHCR_TAGS }}
+
   deploy:
     needs:
       - checks
       - build
     if: github.ref == 'refs/heads/main'
     name: Deploy to Alibaba Cloud FC
-    concurrency:
-      group: deploy-${{ github.ref }}
-      cancel-in-progress: true
+    environment:
+      name: ${{ needs.checks.outputs.registry == 'acr' && 'acr-publish' || '' }}
+      deployment: false
     runs-on: ubuntu-latest
+    env:
+      REGISTRY: ${{ needs.checks.outputs.registry }}
+      REGION: ${{ vars.REGION }}
+      FC_NAME: ${{ vars.FC_NAME }}
+      IMAGE: ${{ needs.checks.outputs.image }}
+      IMAGE_DIGEST: ${{ needs.build.outputs.digest }}
+      ALIYUN_ACCOUNT_ID: ${{ secrets.ALIYUN_ACCOUNT_ID }}
     permissions:
       contents: read
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version-file: '.nvmrc'
+          package-manager-cache: false
 
       - name: Install Serverless Devs
         run: npm install -g @serverless-devs/s
 
       - name: Deploy to Alibaba Cloud FC
         env:
-          REGION: ${{ vars.REGION }}
-          FC_NAME: ${{ vars.FC_NAME }}
-          IMAGE_FULL: "${{ needs.checks.outputs.image }}@${{ needs.build.outputs.digest }}"
+          ACR_USERNAME: ${{ secrets.ACR_USERNAME }}
+          ACR_PASSWORD: ${{ secrets.ACR_PASSWORD }}
           CDN_ORIGIN_AUTH: ${{ secrets.CDN_ORIGIN_AUTH }}
           default_serverless_devs_key: "{\"AccountID\":\"${{ secrets.ALIYUN_ACCOUNT_ID }}\",\"AccessKeyID\":\"${{ secrets.ALIYUN_ACCESS_KEY_ID }}\",\"AccessKeySecret\":\"${{ secrets.ALIYUN_ACCESS_KEY_SECRET }}\"}"
         run: |
-          s deploy -t s.yaml --use-local --skip-push -y
+          set -euo pipefail
+          template=s.yaml
+          IMAGE_FULL="$IMAGE@$IMAGE_DIGEST"
+          if [[ "$REGISTRY" == acr ]]; then
+            [[ "$IMAGE" =~ ^crpi-[a-z0-9]+\.cn-hangzhou\.personal\.cr\.aliyuncs\.com/techzjc/index-page$ ]]
+            printf '%s' "$ACR_PASSWORD" | docker login "${IMAGE%%/*}" --username "$ACR_USERNAME" --password-stdin
+            IMAGE_FULL="$(node scripts/fc-acr.mjs prepare)"
+            template=s.acr.yaml
+          fi
+          export IMAGE_FULL
+          echo "IMAGE_FULL=$IMAGE_FULL" >> "$GITHUB_ENV"
+          s deploy -t "$template" --use-local --skip-push -y
 
       - name: Accept deployed revision behavior
         env:
-          REGION: ${{ vars.REGION }}
-          FC_NAME: ${{ vars.FC_NAME }}
-          IMAGE: ${{ needs.checks.outputs.image }}
-          IMAGE_DIGEST: ${{ needs.build.outputs.digest }}
           BLOG_CONTENT_REVISION: ${{ needs.checks.outputs.blog_content_revision }}
-          ALIYUN_ACCOUNT_ID: ${{ secrets.ALIYUN_ACCOUNT_ID }}
           default_serverless_devs_key: "{\"AccountID\":\"${{ secrets.ALIYUN_ACCOUNT_ID }}\",\"AccessKeyID\":\"${{ secrets.ALIYUN_ACCESS_KEY_ID }}\",\"AccessKeySecret\":\"${{ secrets.ALIYUN_ACCESS_KEY_SECRET }}\"}"
         run: |
           set -euo pipefail
           expected_commit="$(git rev-parse --short "$GITHUB_SHA")"
           deployed_revision="$GITHUB_SHA@$IMAGE_DIGEST"
-          expected_image="$IMAGE@$IMAGE_DIGEST"
+          image_args=(--expected-image "$IMAGE_FULL")
+          if [[ "$REGISTRY" == acr ]]; then
+            image_args+=(--expected-resolved-image "$IMAGE@$IMAGE_DIGEST")
+          fi
           npm run smoke:fc -- \
             --region "$REGION" \
             --function "$FC_NAME" \
@@ -271,13 +291,19 @@ jobs:
             --expected-account-id "$ALIYUN_ACCOUNT_ID" \
             --expected-commit "$expected_commit" \
             --expected-blog-revision "$BLOG_CONTENT_REVISION" \
-            --expected-image "$expected_image"
+            "${image_args[@]}"
           {
             echo "### Accepted FC deployment"
             printf -- '- Region: `%s`\n' "$REGION"
             printf -- '- Function: `%s`\n' "$FC_NAME"
             printf -- '- Revision: `%s`\n' "$deployed_revision"
             printf -- '- Blog revision: `%s`\n' "$BLOG_CONTENT_REVISION"
-            printf -- '- Image: `%s`\n' "$expected_image"
+            printf -- '- Image: `%s`\n' "$IMAGE_FULL"
             printf -- '- Health commit: `%s`\n' "$expected_commit"
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Rotate ACR tags after successful FC smoke
+        if: success() && needs.checks.outputs.registry == 'acr'
+        env:
+          default_serverless_devs_key: "{\"AccountID\":\"${{ secrets.ALIYUN_ACCOUNT_ID }}\",\"AccessKeyID\":\"${{ secrets.ALIYUN_ACCESS_KEY_ID }}\",\"AccessKeySecret\":\"${{ secrets.ALIYUN_ACCESS_KEY_SECRET }}\"}"
+        run: node scripts/fc-acr.mjs finish
