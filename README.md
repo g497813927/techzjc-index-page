@@ -18,6 +18,12 @@ CI reads `.nvmrc`, and every Docker stage uses Node.js 26.15.0 on Alpine 3.24. T
 
 The package engine range also selects Node 26 on Vercel, where minor and patch versions are managed by the platform. Rebuild and redeploy existing containers to apply runtime fixes; changing npm packages alone does not update Node.js. Verify the actual `nodeVersion` at `/api/healthz` after deployment, including on Vercel.
 
+## Alibaba Cloud deployment
+
+On `main`, GitHub Actions builds the Linux AMD64 image with the pinned blog revision and publishes it to Alibaba Cloud Container Registry (ACR). Set the repository variable `ACR_IMAGE` to the full Hangzhou repository path ending in `/techzjc/index-page`, without a tag. Store `ACR_USERNAME` and `ACR_PASSWORD` in the `acr-publish` GitHub environment and limit its deployment branches to `main`. Leave ACR's source builds disabled.
+
+Function Compute pulls the published digest. The smoke test checks the account, image, region, site commit and blog revision. To use GHCR for a single release, run the container workflow manually on `main` with `registry` set to `ghcr-legacy`. This uses the existing `IMAGE` repository variable. The next push uses ACR again.
+
 ## TypeScript compilers
 
 `npm run typecheck` uses the TypeScript 7 native compiler. Both production build commands run this check after Next.js generates its route types. The `typescript` dependency aliases Microsoft's TypeScript 6 compatibility package because ESLint, the Next.js editor plugin, and the test loaders still use its JavaScript compiler API. The native compiler is installed separately as `@typescript/native`, following [Microsoft's side-by-side setup](https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/#running-side-by-side-with-typescript-6-0). Keep both dependencies until those API consumers support TypeScript 7.
