@@ -1,6 +1,58 @@
 export const publications: PublicationProps[] = [
   {
     title:
+      "From Interaction Idea to Shoot-Ready Plan: Human–AI Scaffolding for HCI Video Prototyping",
+    authors: [
+      {
+        firstName: "Jiacheng",
+        lastName: "Zhao",
+        highlight: true,
+        orcid: "0009-0003-5719-909X",
+      },
+      {
+        firstName: "D. Scott",
+        lastName: "McCrickard",
+        highlight: false,
+        orcid: "0000-0001-9839-7146",
+      },
+    ],
+    venue_full:
+      "Proceedings of the 1st International Workshop on the Future of Human-Computer Interaction",
+    venue_short: "FutureHCI '26",
+    location: "Blacksburg, VA, USA",
+    pages: "1–5",
+    abstract: `This paper presents a human-AI workflow for helping HCI students turn early interaction ideas into low-fidelity video prototypes. The workflow focuses on the story-to-shoot transition: moving from a rough concept to a structured scenario, title-card sequence, visual references, and filming guidance. Drawing on secondary research, informal peer conversations, formative classroom activities, and prototype feedback, the project breaks video prototyping into smaller, more manageable steps. Generative AI is used to support ideation and previsualization, while students remain responsible for choosing, revising, and performing the final scenario. The paper contributes design insights for making video prototyping more approachable in HCI courses without turning it into a full-scale film production task.`,
+    publication_year: 2026,
+    doi: "10.1145/3860405.3860406",
+  },
+  {
+    title:
+      "Post-Truth Interfaces: Designing Layered Provenance Cues for AI-Generated News",
+    authors: [
+      {
+        firstName: "Tianyu",
+        lastName: "Zhan",
+        highlight: false,
+        orcid: "0009-0004-8022-7359",
+      },
+      {
+        firstName: "Jiacheng",
+        lastName: "Zhao",
+        highlight: true,
+        orcid: "0009-0003-5719-909X",
+      },
+    ],
+    venue_full:
+      "Proceedings of the 1st International Workshop on the Future of Human-Computer Interaction",
+    venue_short: "FutureHCI '26",
+    location: "Blacksburg, VA, USA",
+    pages: "1–6",
+    abstract: `Generative AI is making it harder for everyday users to distinguish authentic, edited, and synthetic media. Current platform responses often rely on lightweight labels such as “AI-generated,” “edited,” or “source verified,” but these labels compress provenance, credibility, uncertainty, and evidence into a single cue. This paper proposes post-truth interfaces: interactive systems that support trust, provenance, and verification when media can be generated, manipulated, or recontextualized. We introduce three interface conditions with layered provenance cues and describe a prototype social media news feed: No-Context, Label-Only, and Provenance-Rich. We then outline a proposed between-subjects pilot study for evaluating accuracy, perceived credibility, sharing intention, cognitive load, sense of agency, trust calibration, and delayed memory for correction rationales. No human-subjects data have been collected; the study design will be submitted for IRB review before recruitment. We argue that future verification interfaces should provide inspectable, context-sensitive provenance trails instead of telling users what to believe.`,
+    publication_year: 2026,
+    doi: "10.1145/3860405.3860410",
+  },
+  {
+    title:
       "Unpacking Empathy Development in HCI Learners: Patterns from Diary Reflections and Peer Discussions",
     authors: [
       {
