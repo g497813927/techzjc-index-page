@@ -18,6 +18,26 @@ CI reads `.nvmrc`, and every Docker stage uses Node.js 26.15.0 on Alpine 3.24. T
 
 The package engine range also selects Node 26 on Vercel, where minor and patch versions are managed by the platform. Rebuild and redeploy existing containers to apply runtime fixes; changing npm packages alone does not update Node.js. Verify the actual `nodeVersion` at `/api/healthz` after deployment, including on Vercel.
 
+## Published links
+
+Both production builds run `npm run generate:external-links` after checking out
+the blog. The result is served at [the public content link list](https://techzjc.com/assets/external-links.json).
+To check a change locally, sync the blog checkout, run that command, then run
+`npm run test:external-links`.
+
+The generator reads DOI links, article URLs and author ORCIDs from
+`src/data/publications.ts`. For dated blog posts it collects web links from
+Markdown, GFM and static MDX anchors. It keeps the full query and fragment.
+Drafts, embedded resources, code samples, dynamic expressions, local addresses
+and links with common credential parameters are excluded. Keep confidential
+URLs out of published content.
+
+The navigation API reads only the production list. It combines it with manual
+entries for persistent site links. Removing a URL from its last published
+source removes it on the next successful refresh unless it is also pinned.
+A blog-only deployment regenerates the list even when the site commit stays
+the same. The live site checks for updates every five minutes.
+
 ## Alibaba Cloud deployment
 
 On `main`, GitHub Actions builds a Linux AMD64 image with the pinned blog revision. Function Compute (FC) pulls an ACR tag. The smoke test checks the account, tag and resolved image digest before invoking FC to verify the region, site commit and blog revision.
