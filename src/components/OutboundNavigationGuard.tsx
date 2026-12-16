@@ -7,6 +7,7 @@ import {
   classifyNavigation,
   redactNavigationUrl,
   shouldAdoptExternalLinkManifest,
+  shouldCheckScriptNavigation,
   unwrapApiEnvelope,
   validateExternalLinkManifest,
 } from "@/lib/browserSecurity";
@@ -17,7 +18,7 @@ type GuardCopy = {
 };
 
 type AuditAction = "blocked" | "cancelled" | "confirmed";
-type AuditTrigger = "link" | "window-open";
+type AuditTrigger = "link" | "window-open" | "navigate";
 
 const AUDIT_ENDPOINT = "/api/security/navigation";
 const MAX_AUDIT_EVENTS_PER_PAGE = 24;
@@ -398,6 +399,27 @@ export function OutboundNavigationGuard({
       }
     };
 
+    // A same-tab window.open can synchronously fire a navigate event too.
+    // Carry its confirmation only for the duration of that exact call.
+    let confirmedOpen: string | undefined;
+    const handleNavigate = (event: NavigateEvent) => {
+      if (!shouldCheckScriptNavigation(event, confirmedOpen)) return;
+      const destination = event.destination.url;
+      const result = classifyDestination(destination);
+      if (result.decision === "allow") return;
+
+      const confirmed = result.decision === "confirm" &&
+        window.confirm(interpolate(copy.confirm, destinationLabel(result.url)));
+      if (!confirmed) event.preventDefault();
+      record(
+        result.decision === "block" ? "blocked" : confirmed ? "confirmed" : "cancelled",
+        "navigate",
+        result.url ?? destination,
+        result.reason,
+        event.userInitiated,
+      );
+    };
+
     const originalOpen = window.open;
     const guardedOpen: typeof window.open = (url, target, features) => {
       const externalWindowFeatures = [features, "noopener", "noreferrer"]
@@ -453,9 +475,13 @@ export function OutboundNavigationGuard({
         userInitiated,
       );
 
-      return confirmed
-        ? originalOpen.call(window, url, target, externalWindowFeatures)
-        : null;
+      if (!confirmed) return null;
+      confirmedOpen = result.url?.href;
+      try {
+        return originalOpen.call(window, url, target, externalWindowFeatures);
+      } finally {
+        confirmedOpen = undefined;
+      }
     };
 
     void refreshExternalLinkManifest();
@@ -465,6 +491,7 @@ export function OutboundNavigationGuard({
     );
     document.addEventListener("click", handleLinkClick, true);
     document.addEventListener("auxclick", handleLinkAuxClick, true);
+    window.navigation?.addEventListener("navigate", handleNavigate);
     window.open = guardedOpen;
 
     return () => {
@@ -473,6 +500,7 @@ export function OutboundNavigationGuard({
       allowlistRequest?.abort();
       document.removeEventListener("click", handleLinkClick, true);
       document.removeEventListener("auxclick", handleLinkAuxClick, true);
+      window.navigation?.removeEventListener("navigate", handleNavigate);
       if (window.open === guardedOpen) {
         window.open = originalOpen;
       }

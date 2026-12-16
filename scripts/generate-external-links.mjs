@@ -1,11 +1,10 @@
-import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
-import { isIP } from "node:net";
+import { execFileSync } from "node:child_process";
+import { appendFile, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 import { compile } from "@mdx-js/mdx";
 import matter from "gray-matter";
 import remarkGfm from "remark-gfm";
 
-import { publications } from "../src/data/publications.ts";
 import { canonicalizeNavigationUrl, isOwnedSiteHostname } from "../src/lib/browserSecurity.ts";
 
 // Only static public web destinations belong in the generated part of the
@@ -17,7 +16,8 @@ function publicLink(value) {
   const url = new URL(href);
   const host = url.hostname;
   if (
-    !host.includes(".") || isIP(host) || isOwnedSiteHostname(host) ||
+    !/^(?:[a-z0-9-]+\.)+[a-z][a-z0-9-]*$/.test(host) ||
+    url.port === "0" || href.includes("\\") || isOwnedSiteHostname(host) ||
     /\.(?:localhost|local|internal|lan|home|invalid|test)$/.test(host) ||
     /(?:^|\.)(?:lovehgg\.com|tnm589\.com|51\.la)$/.test(host)
   ) return;
@@ -42,7 +42,7 @@ function anchorHref(node) {
   if (expression?.type === "Literal") return expression.value;
 }
 
-export async function buildExternalLinks(papers, blogDirectory) {
+function publicationLinks(papers) {
   const urls = new Set();
   function add(value) {
     const href = publicLink(value);
@@ -56,9 +56,15 @@ export async function buildExternalLinks(papers, blogDirectory) {
     }
   }
 
+  return urls;
+}
+
+export async function blogLinks(blogDirectory) {
+  const urls = new Set();
   function collectAnchors() {
     function visit(node) {
-      add(anchorHref(node));
+      const href = publicLink(anchorHref(node));
+      if (href) urls.add(href);
       node.children?.forEach(visit);
     }
     return visit;
@@ -73,15 +79,72 @@ export async function buildExternalLinks(papers, blogDirectory) {
     if (typeof data.time !== "string" || data.time.split(" ")[0] !== date) continue;
     await compile(content, { remarkPlugins: [remarkGfm], rehypePlugins: [collectAnchors] });
   }
-  return { schemaVersion: 1, urls: [...urls].sort() };
+  return urls;
 }
 
-if (import.meta.main) {
-  const links = await buildExternalLinks(publications, "content/blog");
-  if (links.urls.length === 0 || links.urls.length > 1024) {
+export function selectLinks(papers, blog, approvals) {
+  if (!Array.isArray(approvals) || approvals.some(url => !url || publicLink(url) !== url)) {
+    throw new Error("Blog approvals must be an array of exact, canonical public web URLs");
+  }
+  const allowed = new Set(approvals);
+  const urls = publicationLinks(papers);
+  const pending = [];
+  for (const url of blog) {
+    if (allowed.has(url)) urls.add(url);
+    else if (!urls.has(url)) pending.push(url);
+  }
+  return { urls: [...urls].sort(), pending: pending.sort() };
+}
+
+// Both normal site pushes and blog-triggered workflow dispatches must come
+// through the protected site branch. Never publish from a preview or a fork.
+export function releaseInputs(env, siteHead, blogHead) {
+  if (
+    env.GITHUB_ACTIONS !== "true" ||
+    env.GITHUB_REPOSITORY !== "g497813927/techzjc-index-page" ||
+    env.GITHUB_REF !== "refs/heads/main" || env.GITHUB_REF_PROTECTED !== "true" ||
+    !["push", "workflow_dispatch"].includes(env.GITHUB_EVENT_NAME) ||
+    env.BLOG_CONTENT_REPOSITORY !== "g497813927/techzjc-blog-content" ||
+    env.BLOG_CONTENT_REF !== "main" ||
+    !/^[a-f0-9]{40}$/.test(siteHead) || env.GITHUB_SHA !== siteHead ||
+    !/^[a-f0-9]{40}$/.test(blogHead) || env.BLOG_CONTENT_REVISION !== blogHead
+  ) throw new Error("Link publication requires the verified site and blog main checkouts");
+  return { ref: env.GITHUB_REF, commit: siteHead, blogRevision: blogHead };
+}
+
+const approvalFile = "src/data/approved-blog-links.json";
+const readApprovals = async () => JSON.parse(await readFile(approvalFile, "utf8"));
+
+async function review(write) {
+  const approvals = await readApprovals();
+  const { publications } = await import("../src/data/publications.ts");
+  const { pending } = selectLinks(publications, await blogLinks("content/blog"), approvals);
+  console.log(JSON.stringify(pending, null, 2));
+  if (write && pending.length > 0) {
+    const proposed = [...new Set([...approvals, ...pending])].sort();
+    await writeFile(approvalFile, JSON.stringify(proposed, null, 2) + "\n");
+    console.log("Review the proposed URLs in " + approvalFile + " before submitting a PR");
+  }
+}
+
+async function generate() {
+  const head = cwd => execFileSync("git", ["rev-parse", "HEAD"], { cwd, encoding: "utf8" }).trim();
+  const inputs = releaseInputs(process.env, head("."), head("content/blog"));
+  execFileSync("git", ["diff", "--quiet", "HEAD", "--", "src/data/publications.ts", approvalFile]);
+  const { publications } = await import("../src/data/publications.ts");
+  const { urls, pending } = selectLinks(publications, await blogLinks("content/blog"), await readApprovals());
+  if (urls.length === 0 || urls.length > 1024) {
     throw new Error("Check the content and browser manifest size limit before publishing links");
   }
   await mkdir("public/assets", { recursive: true });
-  await writeFile("public/assets/external-links.json", JSON.stringify(links) + "\n");
-  console.log("Generated " + links.urls.length + " publication and blog links");
+  const feed = { schemaVersion: 1, ...inputs, urls };
+  await writeFile("public/assets/external-links.json", JSON.stringify(feed) + "\n");
+  const summary = "Published " + urls.length + " approved destinations. " +
+    pending.length + " blog links await review. Run `npm run review:blog-links` with the latest blog checkout.";
+  await appendFile(process.env.GITHUB_STEP_SUMMARY, summary + "\n");
+}
+
+if (import.meta.main) {
+  if (process.argv[2] === "--review") await review(process.argv.includes("--write"));
+  else await generate();
 }

@@ -18,25 +18,37 @@ CI reads `.nvmrc`, and every Docker stage uses Node.js 26.15.0 on Alpine 3.24. T
 
 The package engine range also selects Node 26 on Vercel, where minor and patch versions are managed by the platform. Rebuild and redeploy existing containers to apply runtime fixes; changing npm packages alone does not update Node.js. Verify the actual `nodeVersion` at `/api/healthz` after deployment, including on Vercel.
 
-## Published links
+## Outbound links
 
-Both production builds run `npm run generate:external-links` after checking out
-the blog. The result is served at [the public content link list](https://techzjc.com/assets/external-links.json).
-To check a change locally, sync the blog checkout, run that command, then run
-`npm run test:external-links`.
+Only the protected `main` release workflow generates the production link list.
+It checks the site and blog revisions and includes the resulting file in the
+Alibaba Cloud image. Local builds, Vercel builds, PRs and previews do not
+publish it. The navigation API checks the deployed site and blog revisions.
+It compares the file's SHA-256 digest with the artifact from the latest
+successful site `main` workflow on GitHub before updating its [live list](https://api.techzjc.com/v1/navigation/external-links).
 
-The generator reads DOI links, article URLs and author ORCIDs from
-`src/data/publications.ts`. For dated blog posts it collects web links from
-Markdown, GFM and static MDX anchors. It keeps the full query and fragment.
-Drafts, embedded resources, code samples, dynamic expressions, local addresses
-and links with common credential parameters are excluded. Keep confidential
-URLs out of published content.
+**Publications** use the DOI, article URL and ORCIDs from
+`src/data/publications.ts`. Merging the publication into site `main` approves
+those exact destinations.
 
-The navigation API reads only the production list. It combines it with manual
-entries for persistent site links. Removing a URL from its last published
-source removes it on the next successful refresh unless it is also pinned.
-A blog-only deployment regenerates the list even when the site commit stays
-the same. The live site checks for updates every five minutes.
+**Blog posts** can publish independently. Their links keep the outbound
+confirmation prompt until the exact URL is also approved on site `main`.
+The main workflow summary counts pending links. To review them locally,
+update the nested blog checkout to the published revision and run
+`npm run review:blog-links`. Use `npm run review:blog-links -- --write` to
+prepare a proposed change to [the approval file](src/data/approved-blog-links.json).
+Review the diff, remove any unwanted entries, then submit the change through
+the normal PR process. Running this command never updates the API.
+
+The generator preserves queries and fragments. It reads static Markdown,
+GFM and MDX anchors, omitting code, embedded resources, drafts and dynamic
+expressions. Keep confidential URLs out of both repositories. A removed link
+drops out of the generated list when no published source uses it. Remove
+obsolete approvals from the file to prevent future reuse.
+
+The API refreshes every five minutes and retains manual site links. A failed
+refresh leaves the last valid list in place. Run `npm run test:external-links`
+to test extraction and approval rules with disposable fixtures.
 
 ## Alibaba Cloud deployment
 
