@@ -42,7 +42,10 @@ the normal PR process. Running this command never updates the API.
 
 The generator preserves queries and fragments. It reads static Markdown,
 GFM and MDX anchors, omitting code, embedded resources, drafts and dynamic
-expressions. Keep confidential URLs out of both repositories. A removed link
+expressions. A post marked `draft: true` or `published: false` cannot confer
+trust even if a page for it is visible. This rule governs navigation only.
+Common credential parameters are excluded from queries and fragments.
+Keep confidential URLs out of both repositories. A removed link
 drops out of the generated list when no published source uses it. Remove
 obsolete approvals from the file to prevent future reuse.
 

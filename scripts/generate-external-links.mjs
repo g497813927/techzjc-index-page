@@ -9,6 +9,11 @@ import { canonicalizeNavigationUrl, isOwnedSiteHostname } from "../src/lib/brows
 
 // Only static public web destinations belong in the generated part of the
 // manifest. Other protocols and exceptional links require a manual entry.
+const sensitiveParameters = new Set([
+  "token", "accesstoken", "refreshtoken", "authtoken", "idtoken", "apikey",
+  "xapikey", "password", "secret", "clientsecret", "signature", "xamzsignature",
+]);
+
 function publicLink(value) {
   if (typeof value !== "string" || !/^(?:https?:)?\/\//i.test(value.trim())) return;
   const href = canonicalizeNavigationUrl(value.trim(), "https://techzjc.com/");
@@ -21,9 +26,12 @@ function publicLink(value) {
     /\.(?:localhost|local|internal|lan|home|invalid|test)$/.test(host) ||
     /(?:^|\.)(?:lovehgg\.com|tnm589\.com|51\.la)$/.test(host)
   ) return;
-  const sensitive = /^(?:(?:access|refresh|auth|id)?token|apikey|password|secret|signature|xamzsignature)$/i;
-  for (const key of url.searchParams.keys()) {
-    if (sensitive.test(key.replace(/[-_]/g, ""))) return;
+  // Fragments can also carry parameters, including hash-router queries.
+  for (const part of [url.search, url.hash]) {
+    const params = new URLSearchParams(part.slice(1).replace(/[?;]/g, "&"));
+    for (const key of params.keys()) {
+      if (sensitiveParameters.has(key.toLowerCase().replace(/[-_]/g, ""))) return;
+    }
   }
   return href;
 }
@@ -75,6 +83,8 @@ export async function blogLinks(blogDirectory) {
     const date = relative(blogDirectory, file.parentPath).split(sep).join("-");
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
     const { content, data } = matter(await readFile(join(file.parentPath, file.name), "utf8"));
+    // Navigation trust is deliberately stricter than blog visibility.
+    // A draft marker must never grant an outbound confirmation exemption.
     if (data.draft === true || data.published === false || !["en-US", "zh-CN"].includes(data.lang)) continue;
     if (typeof data.time !== "string" || data.time.split(" ")[0] !== date) continue;
     await compile(content, { remarkPlugins: [remarkGfm], rehypePlugins: [collectAnchors] });
