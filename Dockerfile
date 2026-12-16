@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 # Includes the December 2026 Node.js security fixes in every build/runtime stage.
-FROM alpine:3.24 AS base
+FROM alpine:3.25 AS base
 ENV NODE_VERSION=26.15.0
 
 # Bootstrap the official release while Docker Hub's Node image publication lags.
