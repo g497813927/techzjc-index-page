@@ -103,6 +103,37 @@ describe("private ACR releases", () => {
     );
   });
 
+  test("the first accepted ACR release initializes latest without a rollback", async () => {
+    const latest = image + ":latest";
+    const writes = [];
+    const registry = {
+      async readDigest(ref) {
+        if (ref === blue) return digest;
+        assert.equal(ref, latest);
+        throw Object.assign(new Error("inspect failed"), {
+          code: 1, stderr: `ERROR: ${ref}: not found\n`,
+        });
+      },
+      async tagDigest(...args) { writes.push(args); },
+    };
+    await rotateAfterSmoke(active, image, blue, digest, registry);
+    assert.deepEqual(writes, [[image, digest, latest]]);
+  });
+
+  test("a failed latest lookup cannot overwrite the accepted release", async () => {
+    for (const stderr of ["unauthorized", "i/o timeout", green + ": not found"]) {
+      const failure = Object.assign(new Error("inspect failed"), { code: 1, stderr });
+      const registry = {
+        async readDigest(ref) {
+          if (ref === blue) return digest;
+          throw failure;
+        },
+        tagDigest: assert.fail,
+      };
+      await assert.rejects(rotateAfterSmoke(active, image, blue, digest, registry), failure);
+    }
+  });
+
   test("an incomplete update or changed registry tag prevents rotation", async () => {
     const registry = { readDigest: async () => previous, tagDigest: assert.fail };
     await assert.rejects(

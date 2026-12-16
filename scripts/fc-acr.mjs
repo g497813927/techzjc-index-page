@@ -66,7 +66,17 @@ export async function rotateAfterSmoke(info, image, slot, digest, registry) {
   // latest only advances after smoke. Repeating a completed rotation must
   // never replace the rollback with the current release.
   const latest = image + ":latest";
-  const previous = await registry.readDigest(latest);
+  let previous;
+  try {
+    previous = await registry.readDigest(latest);
+  } catch (error) {
+    // Buildx reports this exact reference when ACR has no accepted release yet.
+    // Auth failures, timeouts and other lookup errors must not advance latest.
+    if (error.code !== 1 || !error.stderr?.trimEnd().endsWith(latest + ": not found")) {
+      throw error;
+    }
+    return registry.tagDigest(image, digest, latest);
+  }
   if (previous === digest) return;
   const inactive = slot === image + ":fc-blue" ? image + ":fc-green" : image + ":fc-blue";
   await registry.tagDigest(image, previous, image + ":fc-rollback");
