@@ -9,15 +9,16 @@ on:
       registry:
         description: Registry to publish and deploy from main
         type: choice
-        default: acr
+        default: auto
         options:
+          - auto
           - acr
           - ghcr-legacy
 
 env:
   BLOG_CONTENT_REPOSITORY: g497813927/techzjc-blog-content
   BLOG_CONTENT_REF: main
-  IMAGE: ${{ inputs.registry == 'ghcr-legacy' && vars.IMAGE || vars.ACR_IMAGE }}
+  REGISTRY: ${{ (inputs.registry != 'auto' && inputs.registry) || vars.FC_REGISTRY || 'ghcr-legacy' }}
 
 concurrency:
   group: build-container-${{ github.ref }}
@@ -29,6 +30,8 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       blog_content_revision: ${{ steps.resolve_blog_content.outputs.revision }}
+      registry: ${{ env.REGISTRY }}
+      image: ${{ env.REGISTRY == 'acr' && vars.ACR_IMAGE || vars.IMAGE }}
     permissions:
       contents: read
 
@@ -103,8 +106,10 @@ jobs:
     name: Build and Push Docker Image (amd64)
     runs-on: ubuntu-latest
     environment:
-      name: ${{ github.ref == 'refs/heads/main' && inputs.registry != 'ghcr-legacy' && 'acr-publish' || '' }}
+      name: ${{ github.ref == 'refs/heads/main' && needs.checks.outputs.registry == 'acr' && 'acr-publish' || '' }}
       deployment: false
+    env:
+      IMAGE: ${{ needs.checks.outputs.image }}
     outputs:
       digest: ${{ steps.docker_build.outputs.digest }}
 
@@ -150,7 +155,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Log in to Alibaba Cloud Container Registry
-        if: github.ref == 'refs/heads/main' && inputs.registry != 'ghcr-legacy'
+        if: github.ref == 'refs/heads/main' && needs.checks.outputs.registry == 'acr'
         env:
           ACR_USERNAME: ${{ secrets.ACR_USERNAME }}
           ACR_PASSWORD: ${{ secrets.ACR_PASSWORD }}
@@ -163,7 +168,7 @@ jobs:
           printf '%s' "$ACR_PASSWORD" | docker login "${IMAGE%%/*}" --username "$ACR_USERNAME" --password-stdin
 
       - name: Log in to GHCR (legacy)
-        if: github.ref == 'refs/heads/main' && inputs.registry == 'ghcr-legacy'
+        if: github.ref == 'refs/heads/main' && needs.checks.outputs.registry == 'ghcr-legacy'
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
@@ -205,7 +210,7 @@ jobs:
             SENTRY_UPLOAD_SOURCEMAPS=true
           push: true
           # Publish one AMD64 manifest to ACR so FC can resolve the build digest directly.
-          provenance: ${{ inputs.registry == 'ghcr-legacy' && 'mode=max' || 'false' }}
+          provenance: ${{ needs.checks.outputs.registry == 'ghcr-legacy' && 'mode=max' || 'false' }}
           secrets: |
             sentry_auth_token=${{ secrets.SENTRY_AUTH_TOKEN }}
           tags: |
@@ -239,7 +244,7 @@ jobs:
         env:
           REGION: ${{ vars.REGION }}
           FC_NAME: ${{ vars.FC_NAME }}
-          IMAGE_FULL: "${{ env.IMAGE }}@${{ needs.build.outputs.digest }}"
+          IMAGE_FULL: "${{ needs.checks.outputs.image }}@${{ needs.build.outputs.digest }}"
           CDN_ORIGIN_AUTH: ${{ secrets.CDN_ORIGIN_AUTH }}
           default_serverless_devs_key: "{\"AccountID\":\"${{ secrets.ALIYUN_ACCOUNT_ID }}\",\"AccessKeyID\":\"${{ secrets.ALIYUN_ACCESS_KEY_ID }}\",\"AccessKeySecret\":\"${{ secrets.ALIYUN_ACCESS_KEY_SECRET }}\"}"
         run: |
@@ -249,6 +254,7 @@ jobs:
         env:
           REGION: ${{ vars.REGION }}
           FC_NAME: ${{ vars.FC_NAME }}
+          IMAGE: ${{ needs.checks.outputs.image }}
           IMAGE_DIGEST: ${{ needs.build.outputs.digest }}
           BLOG_CONTENT_REVISION: ${{ needs.checks.outputs.blog_content_revision }}
           ALIYUN_ACCOUNT_ID: ${{ secrets.ALIYUN_ACCOUNT_ID }}

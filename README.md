@@ -20,9 +20,11 @@ The package engine range also selects Node 26 on Vercel, where minor and patch v
 
 ## Alibaba Cloud deployment
 
-On `main`, GitHub Actions builds the Linux AMD64 image with the pinned blog revision and publishes it to Alibaba Cloud Container Registry (ACR). Set the repository variable `ACR_IMAGE` to the full Hangzhou repository path ending in `/techzjc/index-page`, without a tag. Store `ACR_USERNAME` and `ACR_PASSWORD` in the `acr-publish` GitHub environment and limit its deployment branches to `main`. Leave ACR's source builds disabled.
+On `main`, GitHub Actions builds a Linux AMD64 image with the pinned blog revision. Function Compute pulls the published digest. The smoke test checks the account, image, region, site commit and blog revision.
 
-Function Compute pulls the published digest. The smoke test checks the account, image, region, site commit and blog revision. To use GHCR for a single release, run the container workflow manually on `main` with `registry` set to `ghcr-legacy`. This uses the existing `IMAGE` repository variable. The next push uses ACR again.
+For Alibaba Cloud Container Registry (ACR), set the repository variable `ACR_IMAGE` to the Hangzhou repository path ending in `/techzjc/index-page`, without a tag. Store `ACR_USERNAME` and `ACR_PASSWORD` in the `acr-publish` GitHub environment and limit its deployment branches to `main`. Leave ACR's source builds disabled.
+
+Pushes and manual runs with `registry=auto` use the repository variable `FC_REGISTRY`. Set it to `acr` after a successful manual `acr` run. To use GHCR for a single release, select `ghcr-legacy` on `main`. GHCR uses the existing `IMAGE` variable and is also the fallback when `FC_REGISTRY` is unset.
 
 ## TypeScript compilers
 
