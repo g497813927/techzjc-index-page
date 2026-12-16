@@ -71,7 +71,7 @@
   "devDependencies": {
     "@eslint/compat": "^2.1.1",
     "@typescript/native": "npm:typescript@^7.0.2",
-    "@next/bundle-analyzer": "^16.5.0",
+    "@next/bundle-analyzer": "^16.5.1",
     "@tailwindcss/postcss": "^4",
     "@types/estree": "^1.0.11",
     "@types/ms": "^2.1.0",
