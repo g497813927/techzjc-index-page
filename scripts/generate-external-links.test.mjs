@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { blogLinks, releaseInputs, selectLinks } from "./generate-external-links.mjs";
 
 function fixture(t) {
@@ -168,4 +171,26 @@ test("only the protected site main run with its two checked-out revisions may pu
     { BLOG_CONTENT_REVISION: site },
     { GITHUB_SHA: blog },
   ]) assert.throws(() => releaseInputs({ ...env, ...overrides }, site, blog));
+});
+
+test("ordinary builds clear stale assets and production requires the exact artifact", t => {
+  const cwd = mkdtempSync(join(tmpdir(), "site-asset-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const file = join(cwd, "public/assets/external-links.json");
+  const script = fileURLToPath(new URL("./prepare-link-asset.mjs", import.meta.url));
+  const prepare = digest => execFileSync(process.execPath, [script], {
+    cwd, env: { ...process.env, APPROVED_LINKS_SHA256: digest }, stdio: "pipe",
+  });
+  prepare("");
+  mkdirSync(join(cwd, "public/assets"), { recursive: true });
+  writeFileSync(file, "stale");
+  prepare("");
+  assert.equal(existsSync(file), false);
+  const digest = createHash("sha256").update("approved").digest("hex");
+  assert.throws(() => prepare(digest));
+  writeFileSync(file, "wrong");
+  assert.throws(() => prepare(digest), /differ from the approved/);
+  writeFileSync(file, "approved");
+  prepare(digest);
+  assert.equal(existsSync(file), true);
 });
