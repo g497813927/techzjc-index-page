@@ -186,6 +186,12 @@ describe("outbound navigation policy", () => {
       assert.equal(shouldCheckScriptNavigation({ ...event, destination: { url: external } }), true);
       assert.equal(classifyNavigation(external, { currentUrl }).decision, "confirm");
     }
+    // The shared navigation classifier, not the event filter, decides which
+    // protocols are permitted for outbound destinations.
+    for (const external of ["data:text/plain,example", "blob:https://example.org/example", "custom:example"]) {
+      assert.equal(shouldCheckScriptNavigation({ ...event, destination: { url: external } }), true);
+      assert.equal(classifyNavigation(external, { currentUrl }).decision, "block");
+    }
     assert.equal(shouldCheckScriptNavigation(event, url), false);
     assert.equal(shouldCheckScriptNavigation(event, url + "-other"), true);
     for (const change of [
