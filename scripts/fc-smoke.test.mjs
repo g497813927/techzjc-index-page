@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { rotateAfterSmoke, selectSlot } from "./fc-acr.mjs";
 
 import {
   assertAccountMatches,
@@ -65,6 +66,80 @@ function argumentsWith(overrides) {
   }
   return args;
 }
+
+describe("private ACR releases", () => {
+  const image = "registry.example.com/techzjc/index-page";
+  const digest = "sha256:" + "a".repeat(64);
+  const previous = "sha256:" + "b".repeat(64);
+  const blue = image + ":fc-blue";
+  const green = image + ":fc-green";
+  const active = {
+    state: "Active",
+    lastUpdateStatus: "Successful",
+    customContainerConfig: { image: blue, resolvedImageUri: image + "@" + digest },
+  };
+
+  test("stages into the inactive slot and preserves the live tag on retry", () => {
+    assert.equal(selectSlot(active, image, previous), green);
+    assert.equal(selectSlot(active, image, digest), blue);
+    const next = { ...active, customContainerConfig: { ...active.customContainerConfig, image: green } };
+    assert.equal(selectSlot(next, image, previous), blue);
+    assert.throws(
+      () => selectSlot({ ...active, customContainerConfig: { resolvedImageUri: image + "@" + digest } }, image, previous),
+      /current FC image tag/,
+    );
+    for (const status of ["InProgress", "Failed"]) {
+      assert.throws(() => selectSlot({ ...active, lastUpdateStatus: status }, image, digest));
+    }
+  });
+
+  test("checks both the tag and the resolved digest before invoking", () => {
+    assert.equal(assertImageMatches(active, blue, image + "@" + digest), blue);
+    assert.throws(() => assertImageMatches(active, green, image + "@" + digest), /expected image/);
+    assert.throws(() => assertImageMatches(active, blue, image + "@" + previous), /resolved image/);
+    assert.throws(
+      () => assertImageMatches({ customContainerConfig: { image: blue } }, blue, image + "@" + digest),
+      /resolved image/,
+    );
+  });
+
+  test("an incomplete update or changed registry tag prevents rotation", async () => {
+    const registry = { readDigest: async () => previous, tagDigest: assert.fail };
+    await assert.rejects(
+      rotateAfterSmoke({ ...active, lastUpdateStatus: "InProgress" }, image, blue, digest, registry),
+      /successful update/,
+    );
+    await assert.rejects(rotateAfterSmoke(active, image, blue, digest, registry), /tag changed/);
+  });
+
+  test("promotes the last accepted image to rollback first and safely retries a partial update", async () => {
+    const latest = image + ":latest";
+    const rollback = image + ":fc-rollback";
+    const failed = "sha256:" + "c".repeat(64);
+    const tags = new Map([[blue, digest], [green, failed], [latest, previous]]);
+    let failOnce = true;
+    const registry = {
+      readDigest: async ref => tags.get(ref),
+      async tagDigest(repo, value, ref) {
+        assert.equal(repo, image);
+        if (ref === latest && failOnce) {
+          failOnce = false;
+          throw new Error("interrupted");
+        }
+        tags.set(ref, value);
+      },
+    };
+    await assert.rejects(rotateAfterSmoke(active, image, blue, digest, registry), /interrupted/);
+    assert.equal(tags.get(rollback), previous);
+    assert.equal(tags.get(latest), previous);
+    await rotateAfterSmoke(active, image, blue, digest, registry);
+    await rotateAfterSmoke(active, image, blue, digest, registry);
+    assert.equal(tags.get(rollback), previous);
+    assert.equal(tags.get(green), previous);
+    assert.equal(tags.get(blue), digest);
+    assert.equal(tags.get(latest), digest);
+  });
+});
 
 describe("FC post-deploy smoke fixture", () => {
   test("accepts the representative health payload for the deployed commit", () => {
