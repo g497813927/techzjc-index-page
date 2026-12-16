@@ -6,9 +6,11 @@
     "node": "^26.15.0"
   },
   "scripts": {
+    "generate:external-links": "node ./scripts/generate-external-links.mjs",
     "generate-licenses": "node ./scripts/generate-licenses.mjs",
     "prepare-env": "node ./scripts/prepare-env.mjs && npm run generate-licenses",
-    "test": "npm run test:prepare-env && npm run test:licenses && npm run test:scanner-404 && npm run test:fc-smoke && npm run test:sanitize-paths && npm run test:browser-security && npm run test:fuzz-regressions && npm run test:blog-percent-http && npm run test:fuzz-runner && npm run test:fuzz-production",
+    "test": "npm run test:prepare-env && npm run test:licenses && npm run test:external-links && npm run test:scanner-404 && npm run test:fc-smoke && npm run test:sanitize-paths && npm run test:browser-security && npm run test:fuzz-regressions && npm run test:blog-percent-http && npm run test:fuzz-runner && npm run test:fuzz-production",
+    "test:external-links": "node --test ./scripts/generate-external-links.test.mjs",
     "test:licenses": "node --test ./scripts/generate-licenses.test.mjs",
     "test:fuzz-regressions": "node ./scripts/fuzz-regressions/run.mjs",
     "test:prepare-env": "node ./scripts/prepare-env.test.mjs",
@@ -18,8 +20,8 @@
     "test:browser-security": "node --loader ./scripts/typescript-test-loader.mjs --test ./scripts/browser-security.test.mjs ./scripts/sentry-data-collection.test.mjs",
     "smoke:fc": "node ./scripts/fc-smoke.mjs",
     "dev": "npm run prepare-env && node --require ./src/app/scanner-404/trace-guard.cjs ./node_modules/next/dist/bin/next dev",
-    "build": "npm run prepare-env && next build --webpack && npm run typecheck",
-    "build:docker": "npm run prepare-env && next build --webpack && npm run typecheck && node ./scripts/sanitize-next-static-paths.mjs",
+    "build": "npm run prepare-env && npm run generate:external-links && next build --webpack && npm run typecheck",
+    "build:docker": "npm run prepare-env && npm run generate:external-links && next build --webpack && npm run typecheck && node ./scripts/sanitize-next-static-paths.mjs",
     "typecheck": "tsc --noEmit",
     "start": "node --require ./src/app/scanner-404/trace-guard.cjs ./node_modules/next/dist/bin/next start",
     "lint": "eslint",
