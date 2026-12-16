@@ -9,10 +9,11 @@ import { canonicalizeNavigationUrl, isOwnedSiteHostname } from "../src/lib/brows
 
 // Only static public web destinations belong in the generated part of the
 // manifest. Other protocols and exceptional links require a manual entry.
-const sensitiveParameters = new Set([
-  "token", "accesstoken", "refreshtoken", "authtoken", "idtoken", "apikey",
-  "xapikey", "password", "secret", "clientsecret", "signature", "xamzsignature",
-]);
+function sensitiveParameter(key) {
+  const name = key.toLowerCase().replace(/[^a-z0-9]/g, "");
+  return /token|secret|signature|password|passwd|credential|apikey|accesskey|privatekey|sessionid|bearer|authorization/.test(name)
+    || /^(key|sig|auth|session|jwt|pass|pwd|code|policy)$/.test(name);
+}
 
 function publicLink(value) {
   if (typeof value !== "string" || !/^(?:https?:)?\/\//i.test(value.trim())) return;
@@ -30,7 +31,7 @@ function publicLink(value) {
   for (const part of [url.search, url.hash]) {
     const params = new URLSearchParams(part.slice(1).replace(/[?;]/g, "&"));
     for (const key of params.keys()) {
-      if (sensitiveParameters.has(key.toLowerCase().replace(/[-_]/g, ""))) return;
+      if (sensitiveParameter(key)) return;
     }
   }
   return href;

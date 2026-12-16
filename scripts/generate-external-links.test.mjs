@@ -199,6 +199,10 @@ test("omits sensitive parameters in paper and blog links, including fragments", 
   const { post, build } = fixture(t);
   const urls = [
     "https://example.org/page?client_secret=demo",
+    "https://example.org/page?oauth_token=demo",
+    "https://example.org/page#oauth.token=demo",
+    "https://example.org/page?X-Amz-Security-Token=demo",
+    "https://example.org/page?custom[accessToken]=demo",
     "https://example.org/page?X-API-Key=demo",
     "https://example.org/page#access_token=demo",
     "https://example.org/page#/page?x=1&client%5Fsecret=demo",
