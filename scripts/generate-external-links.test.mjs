@@ -194,3 +194,20 @@ test("ordinary builds clear stale assets and production requires the exact artif
   prepare(digest);
   assert.equal(existsSync(file), true);
 });
+
+test("omits sensitive parameters in paper and blog links, including fragments", async t => {
+  const { post, build } = fixture(t);
+  const urls = [
+    "https://example.org/page?client_secret=demo",
+    "https://example.org/page?oauth_token=demo",
+    "https://example.org/page#oauth.token=demo",
+    "https://example.org/page?X-Amz-Security-Token=demo",
+    "https://example.org/page?custom[accessToken]=demo",
+    "https://example.org/page?X-API-Key=demo",
+    "https://example.org/page#access_token=demo",
+    "https://example.org/page#/page?x=1&client%5Fsecret=demo",
+  ];
+  post("params.mdx", urls.map(url => `[example](${url})`).join("\n\n"));
+  assert.deepEqual((await build(urls.map(url => ({ url, authors: [] })))).urls, []);
+  for (const url of urls) assert.throws(() => selectLinks([], new Set([url]), [url]));
+});
