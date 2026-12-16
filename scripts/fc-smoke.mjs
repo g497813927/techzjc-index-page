@@ -131,6 +131,16 @@ export function deployedImage(functionInfo) {
   return null;
 }
 
+export function matchesResolvedImage(resolved, expected) {
+  // FC may resolve the public Hangzhou endpoint to the same instance's VPC
+  // endpoint. Keep the instance, repository and complete digest pinned.
+  const vpc = expected.replace(
+    /^(crpi-[a-z0-9]+)(\.cn-hangzhou\.personal\.cr\.aliyuncs\.com\/)/,
+    "$1-vpc$2",
+  );
+  return resolved === expected || resolved === vpc;
+}
+
 export function assertImageMatches(functionInfo, expectedImage, expectedResolvedImage) {
   const actualImage = deployedImage(functionInfo);
   if (!actualImage) {
@@ -144,7 +154,7 @@ export function assertImageMatches(functionInfo, expectedImage, expectedResolved
     );
   }
   const resolved = functionInfo.customContainerConfig.resolvedImageUri;
-  if (expectedResolvedImage && resolved !== expectedResolvedImage) {
+  if (expectedResolvedImage && !matchesResolvedImage(resolved, expectedResolvedImage)) {
     throw new Error(
       `expected resolved image=${expectedResolvedImage}, received resolved image=${resolved ?? "<missing>"}`,
     );

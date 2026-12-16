@@ -93,6 +93,27 @@ describe("private ACR releases", () => {
     }
   });
 
+  test("migrates a configured digest without guessing a missing tag", () => {
+    const migrated = ref => ({ ...active, customContainerConfig: { image: ref } });
+    assert.equal(selectSlot(migrated(image + "@" + previous), image, digest), blue);
+    assert.equal(selectSlot(migrated("ghcr.io/example/site@" + previous), image, digest), blue);
+    assert.throws(() => selectSlot(migrated(image + "@sha256:bad"), image, digest));
+  });
+
+  test("accepts the equivalent ACR VPC endpoint for smoke and retries", () => {
+    const repo = "crpi-example.cn-hangzhou.personal.cr.aliyuncs.com/techzjc/index-page";
+    const tag = repo + ":fc-green";
+    const vpc = repo.replace("example.", "example-vpc.");
+    const info = {
+      ...active, customContainerConfig: { image: tag, resolvedImageUri: vpc + "@" + digest },
+    };
+    assert.equal(assertImageMatches(info, tag, repo + "@" + digest), tag);
+    assert.equal(selectSlot(info, repo, digest), tag);
+    assert.throws(() => assertImageMatches(info, tag, repo + "@" + previous), /resolved image/);
+    const other = repo.replace("example.", "other.");
+    assert.throws(() => assertImageMatches(info, tag, other + "@" + digest), /resolved image/);
+  });
+
   test("checks both the tag and the resolved digest before invoking", () => {
     assert.equal(assertImageMatches(active, blue, image + "@" + digest), blue);
     assert.throws(() => assertImageMatches(active, green, image + "@" + digest), /expected image/);

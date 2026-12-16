@@ -6,6 +6,7 @@ import {
   assertAccountMatches,
   assertImageMatches,
   fetchFunctionInfo,
+  matchesResolvedImage,
   parseFunctionInfo,
 } from "./fc-smoke.mjs";
 
@@ -23,13 +24,15 @@ function assertReady(info) {
 export function selectSlot(info, image, digest) {
   assertReady(info);
   const active = info.customContainerConfig?.image;
-  if (!active || !(active.startsWith(image + ":") || active.startsWith("ghcr.io/"))) {
+  if (typeof active !== "string") throw new Error("Cannot establish the current FC image tag");
+  const pinned = active.startsWith(image + "@") && digestPattern.test(active.slice(image.length + 1));
+  if (!pinned && !active.startsWith(image + ":") && !active.startsWith("ghcr.io/")) {
     throw new Error("Cannot establish the current FC image tag");
   }
   const blue = image + ":fc-blue";
   const green = image + ":fc-green";
   if (active !== blue && active !== green) return blue;
-  if (info.customContainerConfig.resolvedImageUri === image + "@" + digest) {
+  if (matchesResolvedImage(info.customContainerConfig.resolvedImageUri, image + "@" + digest)) {
     return active;
   }
   return active === blue ? green : blue;
