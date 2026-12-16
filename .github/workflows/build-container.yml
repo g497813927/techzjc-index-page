@@ -5,10 +5,20 @@ on:
     branches:
       - '**'
   workflow_dispatch:
+    inputs:
+      registry:
+        description: Registry to publish and deploy from main
+        type: choice
+        default: auto
+        options:
+          - auto
+          - acr
+          - ghcr-legacy
 
 env:
   BLOG_CONTENT_REPOSITORY: g497813927/techzjc-blog-content
   BLOG_CONTENT_REF: main
+  REGISTRY: ${{ (inputs.registry != 'auto' && inputs.registry) || vars.FC_REGISTRY || 'ghcr-legacy' }}
 
 concurrency:
   group: build-container-${{ github.ref }}
@@ -20,6 +30,8 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       blog_content_revision: ${{ steps.resolve_blog_content.outputs.revision }}
+      registry: ${{ env.REGISTRY }}
+      image: ${{ env.REGISTRY == 'acr' && vars.ACR_IMAGE || vars.IMAGE }}
     permissions:
       contents: read
 
@@ -93,6 +105,11 @@ jobs:
     needs: checks
     name: Build and Push Docker Image (amd64)
     runs-on: ubuntu-latest
+    environment:
+      name: ${{ github.ref == 'refs/heads/main' && needs.checks.outputs.registry == 'acr' && 'acr-publish' || '' }}
+      deployment: false
+    env:
+      IMAGE: ${{ needs.checks.outputs.image }}
     outputs:
       digest: ${{ steps.docker_build.outputs.digest }}
 
@@ -137,7 +154,21 @@ jobs:
             printf -- '- Blog revision: `%s`\n' "$actual_revision"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Login to GHCR
+      - name: Log in to Alibaba Cloud Container Registry
+        if: github.ref == 'refs/heads/main' && needs.checks.outputs.registry == 'acr'
+        env:
+          ACR_USERNAME: ${{ secrets.ACR_USERNAME }}
+          ACR_PASSWORD: ${{ secrets.ACR_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$IMAGE" =~ ^crpi-[a-z0-9]+\.cn-hangzhou\.personal\.cr\.aliyuncs\.com/techzjc/index-page$ ]]; then
+            echo "::error::Set ACR_IMAGE to the Hangzhou techzjc/index-page repository."
+            exit 1
+          fi
+          printf '%s' "$ACR_PASSWORD" | docker login "${IMAGE%%/*}" --username "$ACR_USERNAME" --password-stdin
+
+      - name: Log in to GHCR (legacy)
+        if: github.ref == 'refs/heads/main' && needs.checks.outputs.registry == 'ghcr-legacy'
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
@@ -178,12 +209,14 @@ jobs:
             SENTRY_PROJECT=${{ vars.SENTRY_PROJECT }}
             SENTRY_UPLOAD_SOURCEMAPS=true
           push: true
+          # Publish one AMD64 manifest to ACR so FC can resolve the build digest directly.
+          provenance: ${{ needs.checks.outputs.registry == 'ghcr-legacy' && 'mode=max' || 'false' }}
           secrets: |
             sentry_auth_token=${{ secrets.SENTRY_AUTH_TOKEN }}
           tags: |
-            ${{ vars.IMAGE }}:${{ github.sha }}-${{ steps.built_blog_content.outputs.revision }}
-            ${{ vars.IMAGE }}:${{ github.sha }}
-            ${{ vars.IMAGE }}:latest
+            ${{ env.IMAGE }}:${{ github.sha }}-${{ steps.built_blog_content.outputs.revision }}
+            ${{ env.IMAGE }}:${{ github.sha }}
+            ${{ env.IMAGE }}:latest
   deploy:
     needs:
       - checks
@@ -211,17 +244,17 @@ jobs:
         env:
           REGION: ${{ vars.REGION }}
           FC_NAME: ${{ vars.FC_NAME }}
-          IMAGE_FULL: "${{ vars.IMAGE }}@${{ needs.build.outputs.digest }}"
+          IMAGE_FULL: "${{ needs.checks.outputs.image }}@${{ needs.build.outputs.digest }}"
           CDN_ORIGIN_AUTH: ${{ secrets.CDN_ORIGIN_AUTH }}
           default_serverless_devs_key: "{\"AccountID\":\"${{ secrets.ALIYUN_ACCOUNT_ID }}\",\"AccessKeyID\":\"${{ secrets.ALIYUN_ACCESS_KEY_ID }}\",\"AccessKeySecret\":\"${{ secrets.ALIYUN_ACCESS_KEY_SECRET }}\"}"
         run: |
-          s deploy -t s.yaml --use-local -y
+          s deploy -t s.yaml --use-local --skip-push -y
 
       - name: Accept deployed revision behavior
         env:
           REGION: ${{ vars.REGION }}
           FC_NAME: ${{ vars.FC_NAME }}
-          IMAGE: ${{ vars.IMAGE }}
+          IMAGE: ${{ needs.checks.outputs.image }}
           IMAGE_DIGEST: ${{ needs.build.outputs.digest }}
           BLOG_CONTENT_REVISION: ${{ needs.checks.outputs.blog_content_revision }}
           ALIYUN_ACCOUNT_ID: ${{ secrets.ALIYUN_ACCOUNT_ID }}

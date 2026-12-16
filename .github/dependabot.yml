@@ -2,9 +2,11 @@ version: 2
 updates:
   - package-ecosystem: "npm"
     directory: "/"
+    target-branch: "next-preview"
     schedule:
       interval: "weekly"
   - package-ecosystem: "docker"
     directory: "/"
+    target-branch: "next-preview"
     schedule:
       interval: "weekly"
