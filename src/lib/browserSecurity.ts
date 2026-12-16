@@ -448,7 +448,7 @@ export function shouldCheckScriptNavigation(
     !event.defaultPrevented &&
     !event.userInitiated &&
     (event.navigationType === "push" || event.navigationType === "replace") &&
-    /^https?:/i.test(event.destination.url) &&
+    /^(?:https?|mailto|tel):/i.test(event.destination.url) &&
     event.destination.url !== confirmedOpen
   );
 }

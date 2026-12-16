@@ -182,6 +182,10 @@ describe("outbound navigation policy", () => {
     assert.equal(shouldCheckScriptNavigation(event), true);
     assert.equal(shouldCheckScriptNavigation({ ...event, navigationType: "replace" }), true);
     assert.equal(classifyNavigation(url, { currentUrl }).decision, "confirm");
+    for (const external of ["mailto:reader@example.org", "tel:+12025550123"]) {
+      assert.equal(shouldCheckScriptNavigation({ ...event, destination: { url: external } }), true);
+      assert.equal(classifyNavigation(external, { currentUrl }).decision, "confirm");
+    }
     assert.equal(shouldCheckScriptNavigation(event, url), false);
     assert.equal(shouldCheckScriptNavigation(event, url + "-other"), true);
     for (const change of [
