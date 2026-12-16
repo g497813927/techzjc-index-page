@@ -198,7 +198,7 @@
         "aria_label": "Move to top"
     },
     "outbound_navigation": {
-        "confirm": "You are about to leave Techzjc and open {destination}. Continue?",
+        "confirm": "Techzjc could not verify this link to {destination}. If you weren’t expecting to leave the site, choose Cancel. Continue?",
         "blocked": "Techzjc blocked a link that uses an unsafe or invalid address ({destination})."
     },
     "blog": {
