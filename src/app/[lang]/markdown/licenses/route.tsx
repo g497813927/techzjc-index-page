@@ -5,6 +5,7 @@ import path from "node:path";
 import { baseUrl } from "@/data/siteInfo";
 import { yamlQ } from "@/utils/yamlHelper";
 import { estimateMarkdownTokens } from "@/utils/markdownTokens";
+import { markdownCodeBlock } from "@/utils/markdownCodeBlock";
 
 type LicensePkg = {
     id: string;
@@ -64,7 +65,7 @@ export async function GET(
     try {
         const rawData = await fs.readFile(licenseFilePath, "utf-8");
         licenses = JSON.parse(rawData) as LicensePkg[];
-    } catch (error) {
+    } catch {
         const title = dict.licenses.title;
         const description = dict.licenses.error_loading_licenses;
 
@@ -142,15 +143,11 @@ ${licenses
 
                 return `## ${name} (${version})
 
-\`\`\`yaml
-${metaYaml}
-\`\`\`
+${markdownCodeBlock("yaml", metaYaml)}
 
 ${pkg.repository ? `Source: ${pkg.repository}\n` : ""}
 
-\`\`\`text
-${licenseText}
-\`\`\`
+${markdownCodeBlock("text", licenseText)}
 `;
             })
             .join("\n")}

@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { rotateAfterSmoke, selectSlot } from "./fc-acr.mjs";
 
 import {
   assertAccountMatches,
@@ -65,6 +66,144 @@ function argumentsWith(overrides) {
   }
   return args;
 }
+
+describe("private ACR releases", () => {
+  const image = "registry.example.com/techzjc/index-page";
+  const digest = "sha256:" + "a".repeat(64);
+  const previous = "sha256:" + "b".repeat(64);
+  const blue = image + ":fc-blue";
+  const green = image + ":fc-green";
+  const active = {
+    state: "Active",
+    lastUpdateStatus: "Successful",
+    customContainerConfig: { image: blue, resolvedImageUri: image + "@" + digest },
+  };
+
+  test("stages into the inactive slot and preserves the live tag on retry", () => {
+    assert.equal(selectSlot(active, image, previous), green);
+    assert.equal(selectSlot(active, image, digest), blue);
+    const next = { ...active, customContainerConfig: { ...active.customContainerConfig, image: green } };
+    assert.equal(selectSlot(next, image, previous), blue);
+    assert.throws(
+      () => selectSlot({ ...active, customContainerConfig: { resolvedImageUri: image + "@" + digest } }, image, previous),
+      /current FC image tag/,
+    );
+    for (const status of ["InProgress", "Failed"]) {
+      assert.throws(() => selectSlot({ ...active, lastUpdateStatus: status }, image, digest));
+    }
+  });
+
+  test("retries a failed update only from the last verified, active release", async () => {
+    const failed = { ...active, lastUpdateStatus: "Failed" };
+    assert.equal(selectSlot(failed, image, previous, digest), green);
+    assert.throws(() => selectSlot(failed, image, previous, previous));
+    assert.throws(() => selectSlot({ ...failed, state: "Failed" }, image, previous, digest));
+    assert.throws(() => selectSlot({ ...failed, lastUpdateStatus: "InProgress" }, image, previous, digest));
+    await assert.rejects(
+      rotateAfterSmoke(failed, image, blue, digest, { readDigest: assert.fail, tagDigest: assert.fail }),
+      /successful update/,
+    );
+  });
+
+  test("migrates a configured digest without guessing a missing tag", () => {
+    const migrated = ref => ({ ...active, customContainerConfig: { image: ref } });
+    assert.equal(selectSlot(migrated(image + "@" + previous), image, digest), blue);
+    assert.equal(selectSlot(migrated("ghcr.io/example/site@" + previous), image, digest), blue);
+    assert.throws(() => selectSlot(migrated(image + "@sha256:bad"), image, digest));
+  });
+
+  test("accepts the equivalent ACR VPC endpoint for smoke and retries", () => {
+    const repo = "crpi-example.cn-hangzhou.personal.cr.aliyuncs.com/techzjc/index-page";
+    const tag = repo + ":fc-green";
+    const vpc = repo.replace("example.", "example-vpc.");
+    const info = {
+      ...active, customContainerConfig: { image: tag, resolvedImageUri: vpc + "@" + digest },
+    };
+    assert.equal(assertImageMatches(info, tag, repo + "@" + digest), tag);
+    assert.equal(selectSlot(info, repo, digest), tag);
+    assert.throws(() => assertImageMatches(info, tag, repo + "@" + previous), /resolved image/);
+    const other = repo.replace("example.", "other.");
+    assert.throws(() => assertImageMatches(info, tag, other + "@" + digest), /resolved image/);
+  });
+
+  test("checks both the tag and the resolved digest before invoking", () => {
+    assert.equal(assertImageMatches(active, blue, image + "@" + digest), blue);
+    assert.throws(() => assertImageMatches(active, green, image + "@" + digest), /expected image/);
+    assert.throws(() => assertImageMatches(active, blue, image + "@" + previous), /resolved image/);
+    assert.throws(
+      () => assertImageMatches({ customContainerConfig: { image: blue } }, blue, image + "@" + digest),
+      /resolved image/,
+    );
+  });
+
+  test("the first accepted ACR release initializes latest without a rollback", async () => {
+    const latest = image + ":latest";
+    const writes = [];
+    const registry = {
+      async readDigest(ref) {
+        if (ref === blue) return digest;
+        assert.equal(ref, latest);
+        throw Object.assign(new Error("inspect failed"), {
+          code: 1, stderr: `ERROR: ${ref}: not found\n`,
+        });
+      },
+      async tagDigest(...args) { writes.push(args); },
+    };
+    await rotateAfterSmoke(active, image, blue, digest, registry);
+    assert.deepEqual(writes, [[image, digest, latest]]);
+  });
+
+  test("a failed latest lookup cannot overwrite the accepted release", async () => {
+    for (const stderr of ["unauthorized", "i/o timeout", green + ": not found"]) {
+      const failure = Object.assign(new Error("inspect failed"), { code: 1, stderr });
+      const registry = {
+        async readDigest(ref) {
+          if (ref === blue) return digest;
+          throw failure;
+        },
+        tagDigest: assert.fail,
+      };
+      await assert.rejects(rotateAfterSmoke(active, image, blue, digest, registry), failure);
+    }
+  });
+
+  test("an incomplete update or changed registry tag prevents rotation", async () => {
+    const registry = { readDigest: async () => previous, tagDigest: assert.fail };
+    await assert.rejects(
+      rotateAfterSmoke({ ...active, lastUpdateStatus: "InProgress" }, image, blue, digest, registry),
+      /successful update/,
+    );
+    await assert.rejects(rotateAfterSmoke(active, image, blue, digest, registry), /tag changed/);
+  });
+
+  test("promotes the last accepted image to rollback first and safely retries a partial update", async () => {
+    const latest = image + ":latest";
+    const rollback = image + ":fc-rollback";
+    const failed = "sha256:" + "c".repeat(64);
+    const tags = new Map([[blue, digest], [green, failed], [latest, previous]]);
+    let failOnce = true;
+    const registry = {
+      readDigest: async ref => tags.get(ref),
+      async tagDigest(repo, value, ref) {
+        assert.equal(repo, image);
+        if (ref === latest && failOnce) {
+          failOnce = false;
+          throw new Error("interrupted");
+        }
+        tags.set(ref, value);
+      },
+    };
+    await assert.rejects(rotateAfterSmoke(active, image, blue, digest, registry), /interrupted/);
+    assert.equal(tags.get(rollback), previous);
+    assert.equal(tags.get(latest), previous);
+    await rotateAfterSmoke(active, image, blue, digest, registry);
+    await rotateAfterSmoke(active, image, blue, digest, registry);
+    assert.equal(tags.get(rollback), previous);
+    assert.equal(tags.get(green), previous);
+    assert.equal(tags.get(blue), digest);
+    assert.equal(tags.get(latest), digest);
+  });
+});
 
 describe("FC post-deploy smoke fixture", () => {
   test("accepts the representative health payload for the deployed commit", () => {

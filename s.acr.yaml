@@ -1,0 +1,11 @@
+extend: s.yaml
+resources:
+  index-site:
+    props:
+      customContainerConfig:
+        registryConfig:
+          authConfig:
+            userName: ${env('ACR_USERNAME')}
+            password: ${env('ACR_PASSWORD')}
+          certConfig:
+            insecure: false
