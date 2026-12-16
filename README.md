@@ -23,8 +23,9 @@ The package engine range also selects Node 26 on Vercel, where minor and patch v
 Only the protected `main` release workflow generates the production link list.
 It checks the site and blog revisions and includes the resulting file in the
 Alibaba Cloud image. Local builds, Vercel builds, PRs and previews do not
-publish it. The navigation API checks the deployed site and blog revisions
-before updating its [live list](https://api.techzjc.com/v1/navigation/external-links).
+publish it. The navigation API checks the deployed site and blog revisions.
+It compares the file's SHA-256 digest with the artifact from the latest
+successful site `main` workflow on GitHub before updating its [live list](https://api.techzjc.com/v1/navigation/external-links).
 
 **Publications** use the DOI, article URL and ORCIDs from
 `src/data/publications.ts`. Merging the publication into site `main` approves

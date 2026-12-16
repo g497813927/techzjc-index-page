@@ -114,10 +114,13 @@ jobs:
         id: upload_links
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: approved-links-${{ github.run_attempt }}
+          # The API compares the served bytes with GitHub's SHA-256 digest.
+          name: external-links.json
+          archive: false
+          overwrite: true
           path: public/assets/external-links.json
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 90
 
   build:
     needs: checks
