@@ -198,7 +198,7 @@
         "aria_label": "回到顶部"
     },
     "outbound_navigation": {
-        "confirm": "您即将离开 Techzjc 并访问 {destination}，是否继续？",
+        "confirm": "Techzjc 未能验证前往 {destination} 的链接。如果您没有打算离开本站，请选择“取消”。是否继续？",
         "blocked": "Techzjc 已拦截使用不安全或无效地址的链接（{destination}）。"
     },
     "blog": {

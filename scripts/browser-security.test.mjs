@@ -16,6 +16,7 @@ import {
   normalizeHostname,
   redactNavigationUrl,
   shouldAdoptExternalLinkManifest,
+  shouldCheckScriptNavigation,
   unwrapApiEnvelope,
   validateExternalLinkManifest,
 } from "../src/lib/browserSecurity.ts";
@@ -167,6 +168,39 @@ describe("outbound navigation policy", () => {
       }).decision,
       "confirm",
     );
+  });
+
+  test("checks cancelable script navigations without repeating a popup warning", () => {
+    const url = "https://example.org/notice?lang=en#top";
+    const event = {
+      cancelable: true,
+      defaultPrevented: false,
+      userInitiated: false,
+      navigationType: "push",
+      destination: { url },
+    };
+    assert.equal(shouldCheckScriptNavigation(event), true);
+    assert.equal(shouldCheckScriptNavigation({ ...event, navigationType: "replace" }), true);
+    assert.equal(classifyNavigation(url, { currentUrl }).decision, "confirm");
+    for (const external of ["mailto:reader@example.org", "tel:+12025550123"]) {
+      assert.equal(shouldCheckScriptNavigation({ ...event, destination: { url: external } }), true);
+      assert.equal(classifyNavigation(external, { currentUrl }).decision, "confirm");
+    }
+    // The shared navigation classifier, not the event filter, decides which
+    // protocols are permitted for outbound destinations.
+    for (const external of ["data:text/plain,example", "blob:https://example.org/example", "custom:example"]) {
+      assert.equal(shouldCheckScriptNavigation({ ...event, destination: { url: external } }), true);
+      assert.equal(classifyNavigation(external, { currentUrl }).decision, "block");
+    }
+    assert.equal(shouldCheckScriptNavigation(event, url), false);
+    assert.equal(shouldCheckScriptNavigation(event, url + "-other"), true);
+    for (const change of [
+      { userInitiated: true }, { cancelable: false }, { defaultPrevented: true },
+      { navigationType: "traverse" }, { navigationType: "reload" },
+      { destination: { url: "about:blank" } },
+    ]) {
+      assert.equal(shouldCheckScriptNavigation({ ...event, ...change }), false);
+    }
   });
 
   test("allows only exact canonical manifest URLs", () => {

@@ -18,6 +18,41 @@ CI reads `.nvmrc`, and every Docker stage uses Node.js 26.15.0 on Alpine 3.24. T
 
 The package engine range also selects Node 26 on Vercel, where minor and patch versions are managed by the platform. Rebuild and redeploy existing containers to apply runtime fixes; changing npm packages alone does not update Node.js. Verify the actual `nodeVersion` at `/api/healthz` after deployment, including on Vercel.
 
+## Outbound links
+
+Only the protected `main` release workflow generates the production link list.
+It checks the site and blog revisions and includes the resulting file in the
+Alibaba Cloud image. Local builds, Vercel builds, PRs and previews do not
+publish it. The navigation API checks the deployed site and blog revisions.
+It compares the file's SHA-256 digest with the artifact from the latest
+successful site `main` workflow on GitHub before updating its [live list](https://api.techzjc.com/v1/navigation/external-links).
+
+**Publications** use the DOI, article URL and ORCIDs from
+`src/data/publications.ts`. Merging the publication into site `main` approves
+those exact destinations.
+
+**Blog posts** can publish independently. Their links keep the outbound
+confirmation prompt until the exact URL is also approved on site `main`.
+The main workflow summary counts pending links. To review them locally,
+update the nested blog checkout to the published revision and run
+`npm run review:blog-links`. Use `npm run review:blog-links -- --write` to
+prepare a proposed change to [the approval file](src/data/approved-blog-links.json).
+Review the diff, remove any unwanted entries, then submit the change through
+the normal PR process. Running this command never updates the API.
+
+The generator preserves queries and fragments. It reads static Markdown,
+GFM and MDX anchors, omitting code, embedded resources, drafts and dynamic
+expressions. A post marked `draft: true` or `published: false` cannot confer
+trust even if a page for it is visible. This rule governs navigation only.
+Common credential parameters are excluded from queries and fragments.
+Keep confidential URLs out of both repositories. A removed link
+drops out of the generated list when no published source uses it. Remove
+obsolete approvals from the file to prevent future reuse.
+
+The API refreshes every five minutes and retains manual site links. A failed
+refresh leaves the last valid list in place. Run `npm run test:external-links`
+to test extraction and approval rules with disposable fixtures.
+
 ## Alibaba Cloud deployment
 
 On `main`, GitHub Actions builds a Linux AMD64 image with the pinned blog revision. Function Compute (FC) pulls an ACR tag. The smoke test checks the account, tag and resolved image digest before invoking FC to verify the region, site commit and blog revision.

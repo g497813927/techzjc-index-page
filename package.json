@@ -6,9 +6,11 @@
     "node": "^26.15.0"
   },
   "scripts": {
+    "review:blog-links": "node ./scripts/generate-external-links.mjs --review",
     "generate-licenses": "node ./scripts/generate-licenses.mjs",
-    "prepare-env": "node ./scripts/prepare-env.mjs && npm run generate-licenses",
-    "test": "npm run test:prepare-env && npm run test:licenses && npm run test:scanner-404 && npm run test:fc-smoke && npm run test:sanitize-paths && npm run test:browser-security && npm run test:fuzz-regressions && npm run test:blog-percent-http && npm run test:fuzz-runner && npm run test:fuzz-production",
+    "prepare-env": "node ./scripts/prepare-link-asset.mjs && node ./scripts/prepare-env.mjs && npm run generate-licenses",
+    "test": "npm run test:prepare-env && npm run test:licenses && npm run test:external-links && npm run test:scanner-404 && npm run test:fc-smoke && npm run test:sanitize-paths && npm run test:browser-security && npm run test:fuzz-regressions && npm run test:blog-percent-http && npm run test:fuzz-runner && npm run test:fuzz-production",
+    "test:external-links": "node --test ./scripts/generate-external-links.test.mjs",
     "test:licenses": "node --test ./scripts/generate-licenses.test.mjs",
     "test:fuzz-regressions": "node ./scripts/fuzz-regressions/run.mjs",
     "test:prepare-env": "node ./scripts/prepare-env.test.mjs",

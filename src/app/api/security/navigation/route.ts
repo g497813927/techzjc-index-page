@@ -11,7 +11,7 @@ export const runtime = "nodejs";
 
 const MAX_BODY_LENGTH = 12_000;
 const ALLOWED_ACTIONS = new Set(["blocked", "cancelled", "confirmed"]);
-const ALLOWED_TRIGGERS = new Set(["link", "window-open"]);
+const ALLOWED_TRIGGERS = new Set(["link", "window-open", "navigate"]);
 
 function boundedString(value: unknown, maxLength: number) {
   return typeof value === "string" ? value.slice(0, maxLength) : "";

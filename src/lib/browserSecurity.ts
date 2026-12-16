@@ -436,6 +436,23 @@ export function isAllowedApplicationHost(
   return env.NODE_ENV === "development" && isLoopbackHostname(hostname);
 }
 
+/** User clicks have their own guard. Leave browser history and reloads alone. */
+export function shouldCheckScriptNavigation(
+  event: Pick<NavigateEvent, "cancelable" | "defaultPrevented" | "userInitiated" | "navigationType"> & {
+    destination: { url: string };
+  },
+  confirmedOpen?: string,
+): boolean {
+  return (
+    event.cancelable &&
+    !event.defaultPrevented &&
+    !event.userInitiated &&
+    (event.navigationType === "push" || event.navigationType === "replace") &&
+    event.destination.url !== "about:blank" &&
+    event.destination.url !== confirmedOpen
+  );
+}
+
 export function classifyNavigation(
   rawDestination: string | URL,
   options: NavigationOptions,
