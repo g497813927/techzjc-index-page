@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.7
 # Includes the December 2026 Node.js security fixes in every build/runtime stage.
 FROM alpine:3.25 AS base
-ENV NODE_VERSION=26.15.0
+ENV NODE_VERSION=26.15.1
 
 # Bootstrap the official release while Docker Hub's Node image publication lags.
 # Keep both archive checksums aligned with NODE_VERSION and nodejs.org SHASUMS256.txt.
@@ -11,8 +11,8 @@ RUN addgroup -g 1000 node \
     && apk add --no-cache --virtual .node-download-deps curl xz \
     && arch="$(apk --print-arch)" \
     && case "$arch" in \
-      x86_64) archive="node-v${NODE_VERSION}-linux-x64-musl.tar.xz"; checksum="849aafad2cb8c9d5c606206d1bb391c09f5f28e6fc09765ec93e6310e3b9229b" ;; \
-      aarch64) archive="node-v${NODE_VERSION}.tar.xz"; checksum="b41e7fba2d7ecb25d3a6155bb6a4308023ac1df783e05ae078d3e24340235f4b" ;; \
+      x86_64) archive="node-v${NODE_VERSION}-linux-x64-musl.tar.xz"; checksum="18dbdd29d2c5f0cc99d4b08374994de8da2951cfdc505ad3cad092fcef8c4c9d" ;; \
+      aarch64) archive="node-v${NODE_VERSION}.tar.xz"; checksum="d8c56403ffefb6540335541eb03261a3bb107ada6f4f5798b39890f35556e1f7" ;; \
       *) echo "Unsupported Node.js architecture: $arch" >&2; exit 1 ;; \
     esac \
     && curl --fail --show-error --location --retry 3 \
